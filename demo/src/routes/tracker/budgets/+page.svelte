@@ -5,7 +5,7 @@
 	import { data, addBudget, deleteBudget, categoryColor } from '#lib/data.svelte.js';
 	import { view } from '#lib/view.svelte.js';
 	import { budgetRows } from '#lib/analytics.js';
-	import { formatMoney, monthName } from '#lib/format.js';
+	import { formatDate, formatMoney, monthName } from '#lib/format.js';
 
 	const TEAL = '#0f766e';
 
@@ -16,6 +16,8 @@
 	let category = $state(''); // empty = overall budget
 	let amount = $state('');
 	let period = $state('monthly');
+	let startsOn = $state(view.month + '-01');
+	let endsOn = $state('');
 	let error = $state('');
 	let saving = $state(false);
 
@@ -28,12 +30,28 @@
 			error = 'Please enter an amount bigger than 0.';
 			return;
 		}
+		if (!startsOn) {
+			error = 'Please pick a start date.';
+			return;
+		}
+		if (endsOn && endsOn < startsOn) {
+			error = 'The end date must be on or after the start date.';
+			return;
+		}
 
 		saving = true;
 		try {
-			await addBudget({ category: category.trim(), amount: amountNumber, period });
+			await addBudget({
+				category: category.trim(),
+				amount: amountNumber,
+				period,
+				startsOn,
+				endsOn
+			});
 			category = '';
 			amount = '';
+			startsOn = view.month + '-01';
+			endsOn = '';
 		} catch (backendError) {
 			error = backendError.message;
 		} finally {
@@ -67,7 +85,9 @@
 						<div class="min-w-0 flex-1">
 							<ProgressRow
 								label={budget.name}
-								sub={budget.period}
+								sub="{budget.period} · {formatDate(budget.periodStart)} – {formatDate(
+									budget.periodEnd
+								)}"
 								value="{formatMoney(budget.spent)} / {formatMoney(budget.amount)}"
 								percent={budget.percent}
 								color={budget.category ? categoryColor(budget.category) : TEAL}
@@ -147,6 +167,20 @@
 					<option value="yearly">Yearly</option>
 				</select>
 			</div>
+
+			<div class="grid grid-cols-2 gap-4">
+				<div>
+					<label for="budget-starts-on" class="label">Starts on</label>
+					<input id="budget-starts-on" type="date" bind:value={startsOn} class="field" required />
+				</div>
+				<div>
+					<label for="budget-ends-on" class="label">Ends on</label>
+					<input id="budget-ends-on" type="date" bind:value={endsOn} min={startsOn} class="field" />
+				</div>
+			</div>
+			<p class="-mt-2 text-xs text-muted">
+				Leave “Ends on” empty for a budget that keeps repeating.
+			</p>
 
 			{#if error}
 				<p class="error-box">{error}</p>

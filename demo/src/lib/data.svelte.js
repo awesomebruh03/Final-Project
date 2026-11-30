@@ -3,8 +3,9 @@
 //
 // Backend shapes (see the API schema):
 //   Transaction: { id, type, amount, date, time|null, category, note, nature|null }
-//   Budget:      { id, category|null, amount, period, period_start, period_end,
-//                  spent, remaining, percentage }   (spent = current period only)
+//   Budget:      { id, category|null, amount, currency, period, starts_on, ends_on,
+//                  period_start, period_end, spent, remaining, percentage }
+//                  (period_start/period_end/spent = the period containing today)
 //   Recurring:   { id, type, amount, category, note, nature, frequency, interval,
 //                  starts_on, ends_on, next_run_on, is_active }
 //
@@ -57,7 +58,12 @@ function normalizeBudget(raw) {
 		id: raw.id,
 		category: raw.category ? String(raw.category) : null, // null = overall budget
 		amount: Number(raw.amount) || 0,
+		currency: raw.currency ? String(raw.currency) : 'USD',
 		period: raw.period || 'monthly',
+		startsOn: raw.starts_on ? String(raw.starts_on).slice(0, 10) : null,
+		endsOn: raw.ends_on ? String(raw.ends_on).slice(0, 10) : null,
+		periodStart: raw.period_start ? String(raw.period_start).slice(0, 10) : null,
+		periodEnd: raw.period_end ? String(raw.period_end).slice(0, 10) : null,
 		spent: Number(raw.spent) || 0, // current period only
 		remaining: Number(raw.remaining) || 0,
 		percentage: Number(raw.percentage) || 0
@@ -209,10 +215,16 @@ export async function deleteIncome(id) {
 	data.incomes = data.incomes.filter((income) => income.id !== id);
 }
 
-export async function addBudget({ category, amount, period }) {
+export async function addBudget({ category, amount, period, startsOn, endsOn }) {
 	await api('/budgets', {
 		method: 'POST',
-		body: { category: category || null, amount, period }
+		body: {
+			category: category || null,
+			amount,
+			period,
+			starts_on: startsOn || null,
+			ends_on: endsOn || null
+		}
 	});
 	await loadAll({ silent: true });
 }

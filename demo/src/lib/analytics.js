@@ -9,6 +9,7 @@
 import {
 	addMonths,
 	currentMonthKey,
+	dateToString,
 	daysInMonth,
 	monthShort,
 	parseDate,
@@ -338,26 +339,92 @@ export function timeOfDay(items) {
 
 // ----- Budgets -----
 
-// Budget rows for the selected month. Monthly budgets are calculated here
-// from the expenses (so they follow the month stepper); weekly/yearly ones
-// use what the backend calculated for the current period.
-export function budgetRows(budgets, expenses, monthKey) {
-	return budgets.map((budget) => {
-		let spent = budget.spent;
-		if (budget.period === 'monthly') {
-			const items = inMonth(expenses, monthKey).filter(
-				(item) => !budget.category || keyOf(item.category) === keyOf(budget.category)
-			);
-			spent = sum(items);
+// "2026-01-31" + 1 month -> "2026-02-28" (clamped to the month's last day).
+function shiftMonths(dateString, months) {
+	const [year, month, day] = dateString.split('-').map(Number);
+	const target = new Date(year, month - 1 + months, 1);
+	const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+	target.setDate(Math.min(day, lastDay));
+	return dateToString(target);
+}
+
+function shiftDays(dateString, days) {
+	const date = parseDate(dateString);
+	date.setDate(date.getDate() + days);
+	return dateToString(date);
+}
+
+// The start and end of the budget period that contains `reference`.
+// Mirrors Budget::currentPeriod() so the UI and the backend agree on what
+// "this period" means, including a custom start/end plan.
+function periodContaining(budget, reference) {
+	const limit = budget.endsOn || null;
+
+	// Keep the reference inside the budget's plan so we always return a real
+	// period (never a reversed one) when looking at months before/after it.
+	let point = reference;
+	if (budget.startsOn && point < budget.startsOn) point = budget.startsOn;
+	if (limit !== null && point > limit) point = limit;
+
+	let start = budget.startsOn || point;
+
+	while (true) {
+		let end;
+		if (budget.period === 'weekly') {
+			end = shiftDays(start, 6);
+		} else if (budget.period === 'yearly') {
+			end = shiftDays(shiftMonths(start, 12), -1);
+		} else {
+			end = shiftDays(shiftMonths(start, 1), -1);
 		}
+
+		if (limit !== null && end > limit) {
+			end = limit;
+		}
+
+		if (point <= end) {
+			return [start, end];
+		}
+
+		if (limit !== null && start >= limit) {
+			return [start, end];
+		}
+
+		start = shiftDays(end, 1);
+	}
+}
+
+// Budget rows for the selected month. We use the backend's period rules so a
+// budget that starts mid-month (or stops on a set date) is not mixed up with
+// the calendar month.
+export function budgetRows(budgets, expenses, monthKey) {
+	const reference = monthKey === currentMonthKey() ? todayString() : monthKey + '-01';
+
+	return budgets.map((budget) => {
+		const [periodStart, periodEnd] = periodContaining(budget, reference);
+
+		const items = expenses.filter(
+			(item) =>
+				item.date >= periodStart &&
+				item.date <= periodEnd &&
+				(!budget.category || keyOf(item.category) === keyOf(budget.category))
+		);
+		const spent = sum(items);
 		const percent = budget.amount > 0 ? (spent / budget.amount) * 100 : 0;
+
 		return {
 			id: budget.id,
 			name: budget.category || 'Overall',
 			category: budget.category,
 			period: budget.period,
 			amount: budget.amount,
+			currency: budget.currency,
+			startsOn: budget.startsOn,
+			endsOn: budget.endsOn,
+			periodStart,
+			periodEnd,
 			spent,
+			remaining: budget.amount - spent,
 			percent,
 			over: percent > 100
 		};

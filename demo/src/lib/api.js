@@ -1,7 +1,7 @@
 // Small helper for talking to the Laravel backend.
-// Every request goes to http://localhost:8080/api + the path we pass in.
+// The backend runs on port 8000 (see APP_URL in demo-backend/.env).
 
-const API_BASE = 'http://localhost:8080/api';
+const API_BASE = 'http://localhost:8000/api';
 
 // Reads the saved login token (written by auth.svelte.js after login).
 function getToken() {
